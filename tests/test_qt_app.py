@@ -246,8 +246,10 @@ class QtApplicationTests(unittest.TestCase):
         target = Path(self.directory.name) / "qt-images" / window.get_frame_filename("qt-test", 15)
         with Image.open(target) as image:
             self.assertEqual(image.mode, "L")
-        window.start_frame, window.stop_frame = 0, 4
-        window.populate_image_range_from_marks()
+        window.show_frame(0)
+        window.set_start()
+        window.show_frame(4)
+        window.set_stop()
         window.image_step_entry.setText("2")
         window.image_monochrome_checkbox.setChecked(False)
         window.export_frame_images()
@@ -255,6 +257,50 @@ class QtApplicationTests(unittest.TestCase):
         for frame in (0, 2, 4):
             with Image.open(target.parent / window.get_frame_filename("qt-test", frame)) as image:
                 self.assertEqual(image.mode, "RGB")
+
+    def test_marks_automatically_update_image_range(self):
+        window = self.window
+        window.show_frame(12)
+        window.set_start()
+        self.assertEqual(window.image_start_entry.text(), '12')
+        self.assertEqual(window.image_stop_entry.text(), '')
+        window.show_frame(24)
+        window.set_stop()
+        self.assertEqual(window.image_stop_entry.text(), '24')
+        window.show_frame(18)
+        window.set_start()
+        self.assertEqual(window.image_start_entry.text(), '18')
+
+    def test_information_uses_nonmodal_status(self):
+        with patch('framelab.qt_window.QMessageBox.information') as dialog:
+            FrameLabApplication._info(self.window, 'Done', 'Saved:\nexample.png')
+        dialog.assert_not_called()
+        self.assertEqual(self.window.progress_label.text(), 'Done: Saved: example.png')
+
+    def test_image_formats_single_and_sequence(self):
+        window = self.window
+        window.image_subfolder_entry.setText('format-images')
+        folder = Path(self.directory.name) / 'format-images'
+        for fmt, expected in [('BMP', 'BMP'), ('PNG', 'PNG'), ('JPG', 'JPEG')]:
+            for monochrome in (True, False):
+                with self.subTest(fmt=fmt, monochrome=monochrome):
+                    base = f'{fmt}-{monochrome}'
+                    window.image_basename_entry.setText(base)
+                    window.image_format_combo.setCurrentText(fmt)
+                    window.image_monochrome_checkbox.setChecked(monochrome)
+                    window.show_frame(15)
+                    window.save_current_frame_bitmap()
+                    window.image_start_entry.setText('0')
+                    window.image_stop_entry.setText('2')
+                    window.image_step_entry.setText('2')
+                    window.export_frame_images()
+                    self.assertFalse(window.image_format_combo.isEnabled())
+                    self.wait_for_worker()
+                    for frame in (0, 2, 15):
+                        with Image.open(folder / window.get_frame_filename(base, frame, fmt)) as image:
+                            self.assertEqual(image.format, expected)
+                            self.assertEqual(image.mode, 'L' if monochrome else 'RGB')
+                            self.assertEqual(image.size, (320, 240))
 
     def test_clip_worker_preserves_timing(self):
         window = self.window

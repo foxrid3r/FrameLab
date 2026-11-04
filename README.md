@@ -25,7 +25,7 @@ No Python or separate FFmpeg installation is required.
 - Navigate video frame by frame or by precise time intervals.
 - Mark reusable start and stop positions.
 - Export trimmed clips at normal or slow-motion speed.
-- Save individual frames or frame sequences as bitmap images.
+- Save individual frames or frame sequences as BMP, PNG, or JPG images.
 - Copy the current frame directly to the clipboard.
 - Create seek-friendly proxies for accurate navigation.
 

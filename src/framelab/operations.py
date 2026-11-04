@@ -614,12 +614,14 @@ class VideoOperations:
         if self.cap is None or self.busy:
             return
         self.start_frame = self.current_frame
+        self.image_start_entry.setText(str(self.start_frame))
         self.update_mark_status()
 
     def set_stop(self):
         if self.cap is None or self.busy:
             return
         self.stop_frame = self.current_frame
+        self.image_stop_entry.setText(str(self.stop_frame))
         self.update_mark_status()
 
     def get_current_frame_pil_image(self):
@@ -644,15 +646,15 @@ class VideoOperations:
             output_dir = os.path.join(output_dir, subfolder)
         return (base_name, output_dir)
 
-    def get_frame_filename(self, base_name, frame_num):
+    def get_frame_filename(self, base_name, frame_num, image_format='BMP'):
         safe_name = self.sanitize_filename_part(base_name or 'video')
         milliseconds = int(round(self.frame_to_seconds(frame_num) * 1000))
-        output_name = f'{safe_name}_frame{frame_num:06d}_{milliseconds:08d}ms.bmp'
+        output_name = f'{safe_name}_frame{frame_num:06d}_{milliseconds:08d}ms.{image_format.lower()}'
         return output_name
 
     def save_current_frame_bitmap(self):
         """
-        Save the currently displayed frame as a BMP image.
+        Save the currently displayed frame in the selected image format.
 
         The "Save to subfolder" checkbox controls whether the image
         is saved beside the source video or in a Frames subfolder.
@@ -671,25 +673,19 @@ class VideoOperations:
         if settings is None:
             return
         base_name, output_dir = settings
-        output_name = self.get_frame_filename(base_name, self.current_frame)
+        image_format = self.image_format_combo.currentText()
+        output_name = self.get_frame_filename(base_name, self.current_frame, image_format)
         try:
             os.makedirs(output_dir, exist_ok=True)
             output_path = self.get_unique_path(os.path.join(output_dir, output_name))
             if self.image_monochrome_checkbox.isChecked():
-                pil_image.convert('L').save(output_path, 'BMP')
+                pil_image.convert('L').save(output_path, 'JPEG' if image_format == 'JPG' else image_format)
             else:
-                pil_image.convert('RGB').save(output_path, 'BMP')
-            self.set_progress(f'Saved frame bitmap: {output_path}', None)
+                pil_image.convert('RGB').save(output_path, 'JPEG' if image_format == 'JPG' else image_format)
+            self.set_progress(f'Saved frame image: {output_path}', None)
             self.flash_video_border()
         except Exception as e:
-            self._error('Save Frame', f'Could not save frame bitmap:\n{e}')
-
-    def populate_image_range_from_marks(self):
-        if self.start_frame is None or self.stop_frame is None:
-            self._error('Missing Points', 'Set both START and STOP frames first.')
-            return
-        self.image_start_entry.setText(str(self.start_frame))
-        self.image_stop_entry.setText(str(self.stop_frame))
+            self._error('Save Frame', f'Could not save frame image:\n{e}')
 
     def get_image_export_range(self):
         if self.cap is None:
@@ -737,9 +733,9 @@ class VideoOperations:
             return
         self.set_busy(True, 'Saving frame images...')
         self.set_progress('Saving frame images...', 0)
-        threading.Thread(target=self._export_frame_images, args=(self.proxy_path, local_start_frame, local_stop_frame, local_step, output_dir, base_name, self.image_monochrome_checkbox.isChecked()), daemon=True).start()
+        threading.Thread(target=self._export_frame_images, args=(self.proxy_path, local_start_frame, local_stop_frame, local_step, output_dir, base_name, self.image_monochrome_checkbox.isChecked(), self.image_format_combo.currentText()), daemon=True).start()
 
-    def _export_frame_images(self, local_proxy_path, local_start_frame, local_stop_frame, local_step, local_folder, local_name, export_monochrome):
+    def _export_frame_images(self, local_proxy_path, local_start_frame, local_stop_frame, local_step, local_folder, local_name, export_monochrome, image_format='BMP'):
         """Save the selected proxy frames and report progress to the UI thread."""
         export_cap = open_video_capture(local_proxy_path)
         if not export_cap.isOpened():
@@ -756,14 +752,14 @@ class VideoOperations:
                 ret, frame = export_cap.read()
                 if not ret:
                     raise RuntimeError(f'Could not read frame {frame_num}.')
-                output_name = self.get_frame_filename(local_name, frame_num)
+                output_name = self.get_frame_filename(local_name, frame_num, image_format)
                 output_path = self.get_unique_path(os.path.join(frames_folder, output_name))
                 if export_monochrome:
                     gray_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                    Image.fromarray(gray_frame).save(output_path, 'BMP')
+                    Image.fromarray(gray_frame).save(output_path, 'JPEG' if image_format == 'JPG' else image_format)
                 else:
                     rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                    Image.fromarray(rgb_frame).save(output_path, 'BMP')
+                    Image.fromarray(rgb_frame).save(output_path, 'JPEG' if image_format == 'JPG' else image_format)
                 saved_count += 1
                 percent = idx / total * 100 if total else 100
                 self.ui_queue.put(('progress', f'Saving frame images... {idx}/{total} ({percent:0.1f}%)', percent))

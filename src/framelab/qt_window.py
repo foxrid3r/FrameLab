@@ -10,7 +10,7 @@ import cv2
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QFileDialog, QGridLayout,
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout,
     QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLayout, QLineEdit, QMainWindow,
     QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
     QSlider, QSplitter, QStyle, QStyleOptionSlider, QTabWidget, QTreeWidget,
@@ -297,7 +297,7 @@ class FrameLabApplication(QMainWindow, VideoOperations):
         toolbar = QHBoxLayout()
         self.browse_button = self._button('Browse Video', self.browse_video, 'Open a video. Shortcut: B (outside text fields).')
         self.copy_button = self._button('Copy Frame', self.copy_current_frame_image, 'Copy the current frame image. Shortcut: Ctrl+C (outside text fields).')
-        self.save_frame_button = self._button('Save Frame BMP', self.save_current_frame_bitmap, 'Save the current frame as a bitmap. Shortcut: Ctrl+F (outside text fields).')
+        self.save_frame_button = self._button('Save Frame', self.save_current_frame_bitmap, 'Save the current frame using the format in Frame Images. Shortcut: Ctrl+F (outside text fields).')
         for button in (self.browse_button, self.copy_button, self.save_frame_button):
             toolbar.addWidget(button)
         toolbar.addStretch()
@@ -480,8 +480,6 @@ class FrameLabApplication(QMainWindow, VideoOperations):
             setattr(self, name, entry)
             row.addWidget(QLabel(label))
             row.addWidget(entry)
-        self.use_marked_range_button = self._button('Use START/STOP', self.populate_image_range_from_marks)
-        row.addWidget(self.use_marked_range_button)
         row.addStretch()
         self.image_monochrome_checkbox = QCheckBox('Monochrome')
         self.image_monochrome_checkbox.setChecked(True)
@@ -493,6 +491,10 @@ class FrameLabApplication(QMainWindow, VideoOperations):
         row.addWidget(QLabel('Basename'))
         self.image_basename_entry = self._entry()
         row.addWidget(self.image_basename_entry, 3)
+        row.addWidget(QLabel('Format'))
+        self.image_format_combo = QComboBox()
+        self.image_format_combo.addItems(['BMP', 'PNG', 'JPG'])
+        row.addWidget(self.image_format_combo)
         self.image_to_frames_subfolder_checkbox = QCheckBox('Save to subfolder')
         self.image_to_frames_subfolder_checkbox.setChecked(True)
         self.image_to_frames_subfolder_checkbox.toggled.connect(self.update_image_subfolder_state)
@@ -578,7 +580,8 @@ class FrameLabApplication(QMainWindow, VideoOperations):
 
     def set_busy(self, value, status_text=None):
         self.busy = value
-        for widget in (self.browse_button, self.copy_button, self.save_frame_button, self.add_timestamp_button, self.delete_timestamp_button, self.copy_timestamps_button, self.export_timestamps_button, self.import_timestamps_button, self.export_button, self.export_images_button, self.use_marked_range_button, self.set_start_button, self.set_stop_button, self.image_to_frames_subfolder_checkbox, self.image_monochrome_checkbox, self.image_basename_entry, self.speed_entry, self.output_filename_entry, self.image_start_entry, self.image_stop_entry, self.image_step_entry):
+        self.image_format_combo.setEnabled(not value)
+        for widget in (self.browse_button, self.copy_button, self.save_frame_button, self.add_timestamp_button, self.delete_timestamp_button, self.copy_timestamps_button, self.export_timestamps_button, self.import_timestamps_button, self.export_button, self.export_images_button, self.set_start_button, self.set_stop_button, self.image_to_frames_subfolder_checkbox, self.image_monochrome_checkbox, self.image_basename_entry, self.speed_entry, self.output_filename_entry, self.image_start_entry, self.image_stop_entry, self.image_step_entry):
             widget.setEnabled(not value)
         self.slider.setEnabled(self.cap is not None and not value)
         self.update_frame_rate_controls()
@@ -721,7 +724,7 @@ class FrameLabApplication(QMainWindow, VideoOperations):
             return
         menu = QMenu(self)
         menu.addAction('Copy image from current frame', self.copy_current_frame_image)
-        menu.addAction('Save bitmap image from current frame', self.save_current_frame_bitmap)
+        menu.addAction('Save image from current frame', self.save_current_frame_bitmap)
         menu.exec(position)
 
     def _error(self, title, text):
@@ -731,7 +734,8 @@ class FrameLabApplication(QMainWindow, VideoOperations):
         QMessageBox.warning(self, title, text)
 
     def _info(self, title, text):
-        QMessageBox.information(self, title, text)
+        self.progress_label.setText(f'{title}: {text.replace(chr(10), " ")}')
+        self.progress_label.setToolTip(text)
 
     def _confirm(self, title, text):
         return QMessageBox.question(self, title, text) == QMessageBox.StandardButton.Yes
@@ -791,6 +795,8 @@ def configure_theme(application):
         QTabBar::tab:selected { background: #41444b; }
         QHeaderView::section { background: #34363b; padding: 5px; }
         QSplitter::handle { background: #44474d; }
+        QProgressBar { border: 1px solid #55585f; border-radius: 3px; background: #17181b; text-align: center; }
+        QProgressBar::chunk { background: #308cc6; }
     ''')
 
 

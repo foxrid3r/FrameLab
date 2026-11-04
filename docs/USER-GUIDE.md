@@ -54,18 +54,20 @@ create slow-motion output. Exported clips use 30 FPS and contain no audio.
 ## Export frame images
 
 Open **Frame Images** and enter the first frame, last frame, and step interval.
-**Use START/STOP** fills the range from the current markers. Enable **Save to
-subfolder** to group the images, or **Monochrome** for grayscale BMP
+Setting START or STOP automatically updates the corresponding image range field.
+You can also edit the image range fields directly. Choose **Format**
+for BMP (default), PNG, or JPG output. Enable **Save to
+subfolder** to group the images, or **Monochrome** for grayscale
 output. Set **Basename** to choose the filename prefix; it defaults to the video
 filename without its extension whenever a video is opened. A blank basename
 uses the video name. With **Save to subfolder** enabled, edit the adjacent
 field to choose a subfolder name (default: `Frames`). These settings apply to
-both **Export Images** and **Save Frame BMP**.
+both **Export Images** and **Save Frame**.
 
 ![Frame Images controls](screenshots/frame-image-export-controls.png)
 
 The toolbar's **Copy Frame** command places the current frame on the clipboard.
-**Save Frame BMP** writes it directly to disk. A green preview border and a
+**Save Frame** writes it directly to disk. A green preview border and a
 message in the progress panel confirm a successful save.
 
 ![Confirmation after saving the current frame](screenshots/saved-frame-feedback.png)
@@ -73,7 +75,8 @@ message in the progress panel confirm a successful save.
 ## Generated files
 
 By default, FrameLab keeps its proxy beside the source video and can place
-exported bitmaps in a `Frames` subfolder.
+exported images in a `Frames` subfolder. Informational messages appear in the
+progress panel without interrupting work.
 
 ![Source video, generated proxy, and Frames folder](screenshots/generated-proxy-and-frames-folder.png)
 
