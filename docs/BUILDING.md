@@ -18,9 +18,8 @@ Run FrameLab from source:
 python -m framelab
 ```
 
-This branch uses the native PySide6 (Qt Widgets) interface. Installing the
-project also installs PySide6; Tcl/Tk and sv-ttk are no longer required.
-The published v0.1.6 release still uses the original Tkinter interface.
+Installing the project also installs PySide6, which provides the Qt Widgets
+interface.
 
 Run the GUI regression checks without opening a window:
 
