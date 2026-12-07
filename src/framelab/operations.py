@@ -84,7 +84,14 @@ class VideoOperations:
         current_time = self.format_time(self.frame_to_seconds(self.current_frame))
         total_time = self.format_time(self.frame_to_seconds(self.frame_count - 1))
         self.frame_entry.setText(str(self.current_frame))
-        self.info_label.setText(f'File:\n{self.filename}\n\nCurrent Frame:\n{self.current_frame} / {self.frame_count - 1}\n\nCurrent Time:\n{current_time} / {total_time}\n\nSource FPS:\n{self.original_fps:.3f}' + (f'\n\nOverride FPS:\n{self.fps:.3f} (overridden)' if self.frame_rate_overridden() else ''))
+        details = [
+            f'Frame {self.current_frame} / {self.frame_count - 1}',
+            f'Time {current_time} / {total_time}',
+            f'Source FPS: {self.original_fps:.3f}',
+        ]
+        if self.frame_rate_overridden():
+            details.append(f'Override FPS: {self.fps:.3f}')
+        self.info_label.setText('\n'.join(details))
 
     def frame_rate_overridden(self):
         return self.original_fps > 0 and abs(self.fps - self.original_fps) > 1e-06
@@ -163,8 +170,10 @@ class VideoOperations:
         self.timestamps = []
         self.output_filename_user_edited = False
         self.video_canvas.clear()
+        self._reset_measurements()
         self.file_label.setToolTip('No video loaded')
         self.file_label.setText('No video loaded')
+        self.update_open_video_accent()
         self.output_filename_entry.setText('')
         self.image_basename_entry.setText('')
         self.image_start_entry.setText('')
@@ -507,6 +516,7 @@ class VideoOperations:
         h, w = frame.shape[:2]
         scale, crop_w, crop_h = self._view_geometry(w, h)
         self._scale = scale
+        x0 = y0 = 0
         if self.zoom > 1.0:
             x0 = min(max(int(round(self.view_x * w)), 0), w - crop_w)
             y0 = min(max(int(round(self.view_y * h)), 0), h - crop_h)
@@ -516,6 +526,7 @@ class VideoOperations:
         else:
             new_w = max(1, int(w * scale))
             new_h = max(1, int(h * scale))
+        self._preview_crop = (x0, y0, crop_w, crop_h)
         interpolation = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_NEAREST
         return cv2.resize(frame, (new_w, new_h), interpolation=interpolation)
 
@@ -530,6 +541,7 @@ class VideoOperations:
         self.current_frame = frame_num
         self._frame_bgr = frame
         self._draw_preview()
+        self._measurement_frame_changed()
         self._updating_slider = True
         try:
             self.slider.setValue(self.current_frame)

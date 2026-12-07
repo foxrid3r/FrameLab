@@ -74,6 +74,83 @@ class QtApplicationTests(unittest.TestCase):
             time.sleep(.01)
         self.assertFalse(self.window.busy, "Background operation did not finish")
 
+    def test_measurement_calibration_and_frame_lifetime(self):
+        window = self.window
+        window.notebook.setCurrentWidget(window.measurement_tab)
+        self.application.processEvents()
+        preview = window.video_canvas
+        self.assertIsNone(preview.frame_point(preview.image_rect().topRight()))
+
+        def click(point):
+            QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=preview.canvas_point(point).toPoint())
+
+        self.assertFalse(window.known_length_entry.isEnabled())
+        self.assertFalse(window.known_unit_combo.isEnabled())
+        self.assertFalse(window.set_scale_button.isEnabled())
+        window.pick_reference_button.click()
+        QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=QPoint(1, 1))
+        self.assertIsNone(window._measurement_start)
+        click((40, 40))
+        click((40, 40))
+        self.assertIn('different point', window.measurement_hint.text())
+        click((140, 40))
+        self.assertIn('100.00 px', window.measurement_hint.text())
+        self.assertTrue(window.known_unit_combo.isEnabled())
+        self.assertIsNone(window._measurement_scale)
+        window.set_scale_button.click()
+        self.assertIn('positive known distance', window.measurement_hint.text())
+        window.known_length_entry.setText('25')
+        window.known_unit_combo.setCurrentText('cm')
+        window.set_scale_button.click()
+        self.assertIn('cm per px', window.scale_label.text())
+        self.assertAlmostEqual(window._measurement_scale[0], 0.25, places=2)
+
+        window.measure_distance_button.click()
+        click((50, 60))
+        click((80, 100))
+        self.assertIn('cm', window.distance_label.text())
+        self.assertAlmostEqual(float(window.distance_label.text().split()[0]), 12.5, delta=0.25)
+        measured = window.distance_label.text()
+        window.show_frame(1)
+        self.assertEqual(window.distance_label.text(), 'No distance on this frame')
+        window.show_frame(0)
+        self.assertEqual(window.distance_label.text(), measured)
+        window.reset_scale_button.click()
+        self.assertTrue(window.distance_label.text().endswith(' px'))
+        window.clear_distance_button.click()
+        self.assertEqual(window.distance_label.text(), 'No distance on this frame')
+        window.clear_current_video(delete_proxy=False)
+        self.assertFalse(window.measure_distance_button.isEnabled())
+        self.assertFalse(window.known_length_entry.text())
+
+    def test_measurement_uses_displayed_crop_and_cancels_on_navigation(self):
+        window = self.window
+        window.notebook.setCurrentWidget(window.measurement_tab)
+        self.application.processEvents()
+        preview = window.video_canvas
+        window.measure_distance_button.click()
+        point = (160, 120)
+        QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=preview.canvas_point(point).toPoint())
+        first = window._measurement_start
+        window.zoom_at(3, preview.width() / 2, preview.height() / 2)
+        self.application.processEvents()
+        self.assertEqual(window._measurement_start, first)
+        window.view_x += 0.08
+        window._clamp_view()
+        window._draw_preview()
+        point = (185, 120)
+        QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=preview.canvas_point(point).toPoint())
+        self.assertAlmostEqual(float(window.distance_label.text().split()[0]), 25, delta=0.75)
+
+        window.measure_distance_button.click()
+        QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=preview.canvas_point(point).toPoint())
+        window.show_frame(1)
+        self.assertIsNone(window._measurement_start)
+        self.assertIsNone(window._measurement_mode)
+        window.measure_distance_button.click()
+        QTest.keyClick(preview, Qt.Key.Key_Escape)
+        self.assertIsNone(window._measurement_mode)
+
     def test_navigation_hotkeys_and_text_focus(self):
         window = self.window
         window.focus_preview()

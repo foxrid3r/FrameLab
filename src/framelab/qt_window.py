@@ -16,7 +16,9 @@ from PySide6.QtWidgets import (
     QSlider, QSplitter, QStyle, QStyleOptionSlider, QTabWidget, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
+from framelab.measurements import FrameMeasurements
 from framelab.operations import DEFAULT_OUTPUT_SPEED, FLAG_STRIP_HEIGHT, POLL_MS, TIMESTAMP_COLORS, VideoOperations, ZOOM_STEP
+from framelab.workspace_style import SourceLabel, configure_theme
 
 
 class ButtonFlowLayout(QLayout):
@@ -107,6 +109,25 @@ class Preview(QWidget):
         self.image = QImage()
         self.update()
 
+    def image_rect(self):
+        width, height = self.image.width(), self.image.height()
+        return QRectF((self.width() - width) / 2, (self.height() - height) / 2, width, height)
+
+    def frame_point(self, position):
+        """Map a point through the crop and resize used for the displayed image."""
+        rect = self.image_rect()
+        if not (rect.left() <= position.x() < rect.right() and rect.top() <= position.y() < rect.bottom()):
+            return None
+        x, y, w, h = self.owner._preview_crop
+        return (x + (position.x() - rect.x()) * w / rect.width(),
+                y + (position.y() - rect.y()) * h / rect.height())
+
+    def canvas_point(self, point):
+        rect = self.image_rect()
+        x, y, w, h = self.owner._preview_crop
+        return QPointF(rect.x() + (point[0] - x) * rect.width() / w,
+                       rect.y() + (point[1] - y) * rect.height() / h)
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), Qt.GlobalColor.black)
@@ -118,12 +139,15 @@ class Preview(QWidget):
             painter.drawText(
                 self.rect().adjusted(16, 16, -16, -16),
                 Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                'Browse to load a video',
+                'Open a video to begin',
             )
         else:
-            painter.drawImage(QPointF((self.width() - self.image.width()) / 2, (self.height() - self.image.height()) / 2), self.image)
+            image_rect = self.image_rect()
+            painter.drawImage(image_rect.topLeft(), self.image)
+            self.owner._paint_measurements(painter, image_rect)
             if self.owner.zoom > 1:
-                text = f'Zoom {self.owner._scale * 100:.0f}% • drag to pan, double-click to reset'
+                gesture = 'middle-drag to pan' if self.owner._measurement_mode else 'drag to pan, double-click to reset'
+                text = f'Zoom {self.owner._scale * 100:.0f}% • {gesture}'
                 painter.setPen(Qt.GlobalColor.black)
                 painter.drawText(13, 25, text)
                 painter.setPen(QColor('#f3f3f3'))
@@ -146,6 +170,11 @@ class Preview(QWidget):
     def mousePressEvent(self, event):
         self.setFocus()
         if event.button() == Qt.MouseButton.LeftButton:
+            if self.owner._measurement_mode:
+                self.owner._pick_measurement_point(event.position())
+            else:
+                self.anchor = event.position()
+        elif event.button() == Qt.MouseButton.MiddleButton:
             self.anchor = event.position()
         elif event.button() == Qt.MouseButton.RightButton:
             self.owner.show_frame_context_menu(event.globalPosition().toPoint())
@@ -166,7 +195,10 @@ class Preview(QWidget):
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            self.owner.reset_zoom()
+            if self.owner._measurement_mode:
+                self.owner._pick_measurement_point(event.position())
+            else:
+                self.owner.reset_zoom()
 
 
 class TimelineSlider(QSlider):
@@ -225,7 +257,7 @@ class CompactTabs(QTabWidget):
         return size
 
 
-class FrameLabApplication(QMainWindow, VideoOperations):
+class FrameLabApplication(QMainWindow, VideoOperations, FrameMeasurements):
     """Keep all Qt operations on the main thread; poll messages from workers."""
     def __init__(self):
         super().__init__()
@@ -292,30 +324,48 @@ class FrameLabApplication(QMainWindow, VideoOperations):
 
     def _create_widgets(self):
         central = QWidget()
+        central.setObjectName('workspace')
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
-        toolbar = QHBoxLayout()
-        self.browse_button = self._button('Browse Video', self.browse_video, 'Open a video. Shortcut: B (outside text fields).')
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(10)
+
+        toolbar_panel = QWidget()
+        toolbar_panel.setObjectName('toolbar')
+        toolbar = QHBoxLayout(toolbar_panel)
+        toolbar.setContentsMargins(14, 8, 10, 8)
+        toolbar.setSpacing(8)
+        brand = QLabel('FrameLab')
+        brand.setObjectName('brand')
+        toolbar.addWidget(brand)
+        toolbar.addSpacing(10)
+        self.file_label = SourceLabel('No video loaded')
+        toolbar.addWidget(self.file_label, 1)
+        self.browse_button = self._button('Open Video…', self.browse_video, 'Open a video. Shortcut: B (outside text fields).')
         self.copy_button = self._button('Copy Frame', self.copy_current_frame_image, 'Copy the current frame image. Shortcut: Ctrl+C (outside text fields).')
         self.save_frame_button = self._button('Save Frame', self.save_current_frame_bitmap, 'Save the current frame using the format in Frame Images. Shortcut: Ctrl+F (outside text fields).')
         for button in (self.browse_button, self.copy_button, self.save_frame_button):
             toolbar.addWidget(button)
-        toolbar.addStretch()
-        self.file_label = self._label('No video loaded')
-        toolbar.addWidget(self.file_label)
-        layout.addLayout(toolbar)
+        layout.addWidget(toolbar_panel)
+
         self.vertical_pane = QSplitter(Qt.Orientation.Vertical)
+        self.vertical_pane.setHandleWidth(8)
         self.vertical_pane.setChildrenCollapsible(False)
         self.vertical_pane.splitterMoved.connect(self._remember_bottom_height)
         layout.addWidget(self.vertical_pane, 1)
         self.main_pane = QSplitter(Qt.Orientation.Horizontal)
+        self.main_pane.setHandleWidth(8)
         self.main_pane.setChildrenCollapsible(False)
         self.vertical_pane.addWidget(self.main_pane)
         self.video_canvas = Preview(self)
         self.main_pane.addWidget(self.video_canvas)
         self.inspector = QWidget()
+        self.inspector.setObjectName('inspector')
         inspector_layout = QVBoxLayout(self.inspector)
+        inspector_layout.setContentsMargins(6, 0, 6, 4)
+        inspector_layout.setSpacing(10)
         self.inspector_scroll = QScrollArea()
+        self.inspector_scroll.setObjectName('inspectorScroll')
         self.inspector_scroll.setWidgetResizable(True)
         self.inspector_scroll.setWidget(self.inspector)
         self.inspector_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -324,13 +374,13 @@ class FrameLabApplication(QMainWindow, VideoOperations):
         self.main_pane.setStretchFactor(0, 1)
         self.main_pane.setStretchFactor(1, 0)
         self.main_pane.setSizes([1180, 300])
-        card = self._card('Video', inspector_layout)
+        card = self._card('Video Properties', inspector_layout)
         self.info_label = self._label('No video loaded')
         self.info_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         card.addWidget(self.info_label)
         row = ButtonFlowLayout()
         self.set_fps_button = self._button('Set Frame Rate…', self.set_frame_rate)
-        self.reset_fps_button = self._button('Reset', self.reset_frame_rate)
+        self.reset_fps_button = self._button('Reset FPS', self.reset_frame_rate)
         row.addWidget(self.set_fps_button)
         row.addWidget(self.reset_fps_button)
         card.addLayout(row)
@@ -344,7 +394,7 @@ class FrameLabApplication(QMainWindow, VideoOperations):
         row.addWidget(self.set_start_button)
         row.addWidget(self.set_stop_button)
         card.addLayout(row)
-        card = self._card('Progress', inspector_layout)
+        card = self._card('Activity', inspector_layout)
         self.progress_label = self._label('Idle')
         self.progress_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.progress_bar = QProgressBar()
@@ -353,12 +403,13 @@ class FrameLabApplication(QMainWindow, VideoOperations):
         self.progress_bar.setValue(0)
         card.addWidget(self.progress_label)
         card.addWidget(self.progress_bar)
-        card = self._card('Options', inspector_layout)
+        card = self._card('Proxy Options', inspector_layout)
         option_row = QHBoxLayout()
         self.delete_proxy_checkbox = QCheckBox()
-        self.delete_proxy_checkbox.setToolTip('Delete proxy on Browse or Close')
-        self.delete_proxy_checkbox.setAccessibleName('Delete proxy on Browse or Close')
-        option_label = CheckboxLabel('Delete proxy on Browse or Close', self.delete_proxy_checkbox)
+        delete_proxy_text = 'Delete proxy when opening another video or closing FrameLab'
+        self.delete_proxy_checkbox.setToolTip(delete_proxy_text)
+        self.delete_proxy_checkbox.setAccessibleName(delete_proxy_text)
+        option_label = CheckboxLabel(delete_proxy_text, self.delete_proxy_checkbox)
         option_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         option_row.addWidget(self.delete_proxy_checkbox)
         option_row.addWidget(option_label, 1)
@@ -367,19 +418,26 @@ class FrameLabApplication(QMainWindow, VideoOperations):
         self.bottom = QWidget()
         bottom = QVBoxLayout(self.bottom)
         bottom.setContentsMargins(0, 0, 0, 0)
-        bottom.setSpacing(3)
+        bottom.setSpacing(7)
+        timeline = QWidget()
+        timeline.setObjectName('timeline')
+        timeline_layout = QVBoxLayout(timeline)
+        timeline_layout.setContentsMargins(12, 5, 12, 5)
+        timeline_layout.setSpacing(0)
         self.flag_canvas = FlagStrip(self)
         self.slider = TimelineSlider()
         self.slider.setRange(0, 1)
         self.slider.valueChanged.connect(self.slider_changed)
-        bottom.addWidget(self.flag_canvas)
-        bottom.addWidget(self.slider)
+        timeline_layout.addWidget(self.flag_canvas)
+        timeline_layout.addWidget(self.slider)
+        bottom.addWidget(timeline)
         self.notebook = CompactTabs()
         bottom.addWidget(self.notebook, 1)
         self.vertical_pane.addWidget(self.bottom)
         self.vertical_pane.setStretchFactor(0, 1)
         self.vertical_pane.setStretchFactor(1, 0)
         self._create_nav_tab()
+        self.notebook.addTab(self._create_measurement_tab(), 'Measure')
         self._create_flags_tab()
         self._create_clip_tab()
         self._create_images_tab()
@@ -389,8 +447,8 @@ class FrameLabApplication(QMainWindow, VideoOperations):
         self.nav_tab = QWidget()
         self.notebook.addTab(self.nav_tab, 'Navigate')
         grid = QGridLayout(self.nav_tab)
-        grid.setContentsMargins(6, 4, 6, 4)
-        grid.setVerticalSpacing(4)
+        grid.setContentsMargins(12, 8, 12, 8)
+        grid.setVerticalSpacing(6)
         grid.setAlignment(Qt.AlignmentFlag.AlignTop)
         for row, label, values in ((0, 'Frame step', (-100, -10, -1, 1, 10, 100)), (1, 'Time step', (-5, -1, -.1, .1, 1, 5))):
             grid.addWidget(QLabel(label), row, 0)
@@ -412,9 +470,12 @@ class FrameLabApplication(QMainWindow, VideoOperations):
         self.timestamps_tab = QWidget()
         self.notebook.addTab(self.timestamps_tab, 'Flags')
         layout = QHBoxLayout(self.timestamps_tab)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(10)
         entry_layout = QVBoxLayout()
         entry_layout.addWidget(QLabel('Description'))
         self.timestamp_entry = self._entry()
+        self.timestamp_entry.setPlaceholderText('Flag description')
         self.timestamp_entry.setMinimumWidth(230)
         self.timestamp_entry.returnPressed.connect(self.add_timestamp)
         entry_layout.addWidget(self.timestamp_entry)
@@ -426,6 +487,7 @@ class FrameLabApplication(QMainWindow, VideoOperations):
         self.timestamp_tree.setColumnCount(5)
         self.timestamp_tree.setHeaderLabels(['Flag', '#', 'Time', 'Frame', 'Description'])
         self.timestamp_tree.setRootIsDecorated(False)
+        self.timestamp_tree.setAlternatingRowColors(True)
         self.timestamp_tree.setUniformRowHeights(True)
         self.timestamp_tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.timestamp_tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -451,8 +513,8 @@ class FrameLabApplication(QMainWindow, VideoOperations):
         self.clip_tab = QWidget()
         self.notebook.addTab(self.clip_tab, 'Clip Export')
         grid = QGridLayout(self.clip_tab)
-        grid.setContentsMargins(6, 4, 6, 4)
-        grid.setVerticalSpacing(4)
+        grid.setContentsMargins(12, 8, 12, 8)
+        grid.setVerticalSpacing(6)
         grid.setAlignment(Qt.AlignmentFlag.AlignTop)
         grid.addWidget(QLabel('Output Speed'), 0, 0)
         self.speed_entry = self._entry(str(DEFAULT_OUTPUT_SPEED), 80)
@@ -471,8 +533,8 @@ class FrameLabApplication(QMainWindow, VideoOperations):
         self.images_tab = QWidget()
         self.notebook.addTab(self.images_tab, 'Frame Images')
         outer = QVBoxLayout(self.images_tab)
-        outer.setContentsMargins(6, 4, 6, 4)
-        outer.setSpacing(4)
+        outer.setContentsMargins(12, 8, 12, 8)
+        outer.setSpacing(6)
         outer.setAlignment(Qt.AlignmentFlag.AlignTop)
         row = QHBoxLayout()
         for label, name, value in (('Start', 'image_start_entry', ''), ('Stop', 'image_stop_entry', ''), ('Step', 'image_step_entry', '1')):
@@ -544,6 +606,11 @@ class FrameLabApplication(QMainWindow, VideoOperations):
             return super().eventFilter(watched, event)
         if QApplication.activeModalWidget() is not None:
             return False
+        if QApplication.focusWidget() is self.known_unit_combo:
+            return False
+        if event.key() == Qt.Key.Key_Escape and self._cancel_measurement():
+            self.focus_preview()
+            return True
         if self.text_entry_has_focus():
             if event.key() == Qt.Key.Key_Escape:
                 self.focus_preview()
@@ -578,8 +645,22 @@ class FrameLabApplication(QMainWindow, VideoOperations):
             return True
         return False
 
+    def update_open_video_accent(self):
+        primary = self.source_path is None
+        button = self.browse_button
+        if button.property('primary') != primary:
+            button.setProperty('primary', primary)
+            button.style().unpolish(button)
+            button.style().polish(button)
+            button.updateGeometry()
+            button.update()
+
     def set_busy(self, value, status_text=None):
         self.busy = value
+        self.update_open_video_accent()
+        if value:
+            self._cancel_measurement()
+        self._sync_measurement_controls()
         self.image_format_combo.setEnabled(not value)
         for widget in (self.browse_button, self.copy_button, self.save_frame_button, self.add_timestamp_button, self.delete_timestamp_button, self.copy_timestamps_button, self.export_timestamps_button, self.import_timestamps_button, self.export_button, self.export_images_button, self.set_start_button, self.set_stop_button, self.image_to_frames_subfolder_checkbox, self.image_monochrome_checkbox, self.image_basename_entry, self.speed_entry, self.output_filename_entry, self.image_start_entry, self.image_stop_entry, self.image_step_entry):
             widget.setEnabled(not value)
@@ -777,27 +858,6 @@ class FrameLabApplication(QMainWindow, VideoOperations):
             self.cap.release()
             self.cap = None
         event.accept()
-
-
-def configure_theme(application):
-    application.setStyle('Fusion')
-    application.setStyleSheet('''
-        QWidget { background: #202124; color: #f3f3f3; font-size: 12px; }
-        QGroupBox { border: 1px solid #484b50; border-radius: 5px; margin-top: 10px; padding-top: 8px; }
-        QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
-        QPushButton { background: #34363b; border: 1px solid #55585f; border-radius: 4px; padding: 6px 10px; }
-        QPushButton:hover { background: #454850; }
-        QLineEdit, QTreeWidget { background: #17181b; border: 1px solid #55585f; padding: 4px; }
-        QTreeWidget::item { height: 26px; }
-        QTreeWidget::item:selected { background: #315c80; }
-        QWidget:disabled { color: #808080; }
-        QTabBar::tab { padding: 7px 14px; background: #292b30; }
-        QTabBar::tab:selected { background: #41444b; }
-        QHeaderView::section { background: #34363b; padding: 5px; }
-        QSplitter::handle { background: #44474d; }
-        QProgressBar { border: 1px solid #55585f; border-radius: 3px; background: #17181b; text-align: center; }
-        QProgressBar::chunk { background: #308cc6; }
-    ''')
 
 
 def main():

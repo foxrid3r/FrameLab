@@ -2,7 +2,7 @@
 
 ## Open a video
 
-Select **Browse Video** and choose a video. FrameLab creates a seek-friendly
+Select **Open Video…** and choose a video. FrameLab creates a seek-friendly
 proxy beside the source file. The progress panel reports when import is
 complete, and editing controls remain unavailable while the proxy is built.
 
@@ -12,9 +12,9 @@ complete, and editing controls remain unavailable while the proxy is built.
 
 ## Navigate and mark a range
 
-The sidebar shows the filename, current frame and time, total duration, and
-source frame rate. Use the timeline, frame-step buttons, time-step buttons, or
-**Jump to frame** to select an exact frame.
+The header shows the video name. **Video Properties** shows the current frame
+and time, total duration, and source frame rate. Use the timeline, frame-step
+buttons, time-step buttons, or **Jump to frame** to select an exact frame.
 
 Select **Set START (S)** and **Set STOP (E)** to mark a range. Both export tabs
 can reuse the same range.
@@ -23,6 +23,27 @@ can reuse the same range.
 
 Enable **Delete proxy on Browse or Close** if you do not want to retain the
 generated proxy after switching videos or closing FrameLab.
+
+## Measure a distance
+
+1. Navigate to a frame with an object of known length and open **Measure**.
+2. Select **Pick reference**, then click the two endpoints of the known span
+   in the preview. FrameLab shows its length in pixels.
+3. Enter the **Known distance**, select a **Unit** such as `mm` or `in`, and
+   select **Apply scale**. FrameLab shows the resulting scale in units per pixel.
+4. Select **Measure distance**, then click the two points you want to measure.
+   FrameLab displays the distance in pixels and in your calibrated unit.
+
+You can measure in pixels before setting a scale. Scroll to zoom, use the
+middle mouse button to pan while placing points, and press **Esc** to cancel
+point placement.
+
+FrameLab keeps the latest distance on each measured frame while the video is
+open. **Clear distance** removes the distance on the current frame.
+The scale applies across the open video until you select **Reset scale** or
+open a different video. For accurate physical distances, measure in the
+same plane and at the same image scale as the reference. Recalibrate if the
+camera view changes.
 
 ## Add flags
 

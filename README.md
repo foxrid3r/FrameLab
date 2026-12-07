@@ -5,8 +5,9 @@
 [![GPL-3.0](https://img.shields.io/github/license/foxrid3r/FrameLab)](LICENSE)
 
 FrameLab is a Windows desktop application for frame-accurate video navigation,
-trimming, and image extraction. It is designed for machine-vision and
-industrial-automation workflows where precise frame selection matters.
+distance measurement, trimming, and image extraction. It is designed for
+machine-vision and industrial-automation workflows where precise frame selection
+matters.
 
 [**Download FrameLab for Windows**](https://github.com/foxrid3r/FrameLab/releases/latest)
 
@@ -23,6 +24,7 @@ No Python or separate FFmpeg installation is required.
 ## What it does
 
 - Navigate video frame by frame or by precise time intervals.
+- Measure distances in pixels or set a scale using a known length in the frame.
 - Mark reusable start and stop positions.
 - Export trimmed clips at normal or slow-motion speed.
 - Save individual frames or frame sequences as BMP, PNG, or JPG images.
