@@ -18,9 +18,6 @@ Run FrameLab from source:
 python -m framelab
 ```
 
-Installing the project also installs PySide6, which provides the Qt Widgets
-interface.
-
 Run the GUI regression checks without opening a window:
 
 ```powershell

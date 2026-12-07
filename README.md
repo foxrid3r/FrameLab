@@ -41,7 +41,7 @@ instructions.
 
 ## Development
 
-FrameLab uses PySide6 for its desktop interface. Install the project with
+To run FrameLab from source, install the project with
 `python -m pip install -e ".[build]"`, then run `python -m framelab`.
 
 Instructions for setting up a development environment, producing reproducible
